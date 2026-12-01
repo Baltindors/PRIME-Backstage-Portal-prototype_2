@@ -12,7 +12,7 @@ const emit = defineEmits<{
 
 const tokens = useAdminTokensStore()
 const token = computed(() => tokens.tokens.find(item => item.id === props.tokenId) ?? null)
-const status = computed(() => token.value ? displayStatus(token.value) : 'active')
+const status = computed(() => token.value ? displayStatus(token.value) : 'paired')
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.open) emit('close')

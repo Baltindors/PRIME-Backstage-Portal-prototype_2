@@ -34,6 +34,7 @@ const message = computed(() => {
   if (reason.value === 'revoked') return 'This device token has been revoked. Ask an admin for a new pairing link.'
   if (reason.value === 'expired') return 'This device token has expired. Ask an admin for a new pairing link.'
   if (reason.value === 'not-found') return 'This device token was not recognized. Check the link or scan a current code.'
+  if (reason.value === 'wrong-browser') return 'This device token is linked to a different browser. Open the pairing link in that browser, or ask an admin for a new token.'
   return 'This link does not include a device token. Open a pairing link or scan a code from the admin tools.'
 })
 </script>

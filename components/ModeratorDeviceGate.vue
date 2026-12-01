@@ -12,13 +12,15 @@ const banner = computed(() => {
   if (result.reason === 'revoked') return 'The paired device token was revoked. Pair this device again to continue.'
   if (result.reason === 'expired') return 'The paired device token has expired. Pair this device again to continue.'
   if (result.reason === 'not-found') return 'The paired device token is no longer recognized. Pair this device again to continue.'
+  if (result.reason === 'wrong-browser') return 'The paired device token is linked to a different browser. Pair this device again to continue.'
   return ''
 })
 
 function failureMessage(reason: DeviceAuthReason): string {
-  if (reason === 'missing') return 'Enter a token or pairing link.'
+  if (reason === 'missing') return 'Enter a token key or pairing link.'
   if (reason === 'not-found') return 'That token was not recognized.'
   if (reason === 'revoked') return 'That token has been revoked.'
+  if (reason === 'wrong-browser') return 'That token is linked to a different browser.'
   return 'That token has expired.'
 }
 
@@ -38,7 +40,7 @@ function onDetected(value: string) {
 }
 
 function onSimulate() {
-  applyResult(device.pairFirstActiveToken())
+  applyResult(device.pairFirstUsableToken())
 }
 
 function onManual() {
@@ -88,7 +90,7 @@ function onManual() {
         type="text"
         autocomplete="off"
         spellcheck="false"
-        placeholder="Paste a token or pairing link"
+        placeholder="Paste a token key or pairing link"
         class="h-14 w-full rounded-field border border-outline bg-surface px-4 text-base text-on-surface outline-none placeholder:text-outline focus:border-2 focus:border-primary"
         @input="error = ''"
       >

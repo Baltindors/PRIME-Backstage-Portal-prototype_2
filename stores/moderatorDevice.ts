@@ -1,7 +1,7 @@
 import type { DeviceToken } from '~/stores/adminTokens'
 import { displayStatus } from '~/stores/adminTokens'
 
-export type DeviceAuthReason = 'missing' | 'not-found' | 'revoked' | 'expired'
+export type DeviceAuthReason = 'missing' | 'not-found' | 'revoked' | 'expired' | 'wrong-browser'
 
 export type PairDeviceResult =
   | { ok: true, token: DeviceToken }
@@ -42,7 +42,7 @@ function extractToken(input: string): string {
   }
 }
 
-function classify(tokenString: string, tokens: DeviceToken[]): PairDeviceResult {
+function classify(tokenString: string, tokens: DeviceToken[], browser: string): PairDeviceResult {
   const value = tokenString.trim()
   if (!value) return { ok: false, reason: 'missing' }
   const token = tokens.find(item => item.tokenString === value)
@@ -50,6 +50,7 @@ function classify(tokenString: string, tokens: DeviceToken[]): PairDeviceResult 
   const status = displayStatus(token)
   if (status === 'revoked') return { ok: false, reason: 'revoked' }
   if (status === 'expired') return { ok: false, reason: 'expired' }
+  if (token.browser && token.browser !== browser) return { ok: false, reason: 'wrong-browser' }
   return { ok: true, token }
 }
 
@@ -60,7 +61,7 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
 
   const authorization = computed((): PairDeviceResult => {
     void checkedAt.value
-    return classify(pairedToken.value, admin.tokens)
+    return classify(pairedToken.value, admin.tokens, detectBrowser())
   })
 
   const isAuthorized = computed(() => authorization.value.ok)
@@ -72,11 +73,14 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
   }
 
   function pairDevice(input: string): PairDeviceResult {
-    const result = classify(extractToken(input), admin.tokens)
+    const browser = detectBrowser()
+    const result = classify(extractToken(input), admin.tokens, browser)
     if (!result.ok) return result
+    admin.linkBrowser(result.token.id, browser)
     pairedToken.value = result.token.tokenString
     publish(result.token.tokenString)
-    return result
+    const linked = admin.tokens.find(item => item.id === result.token.id) ?? result.token
+    return { ok: true, token: linked }
   }
 
   function unpairDevice() {
@@ -84,11 +88,10 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
     publish(null)
   }
 
-  function pairFirstActiveToken(): PairDeviceResult {
-    const token = admin.tokens.find((item) => {
-      const status = displayStatus(item)
-      return status === 'active' || status === 'expiring'
-    })
+  /** Prototype shortcut: pairs the first token this browser is allowed to use. */
+  function pairFirstUsableToken(): PairDeviceResult {
+    const browser = detectBrowser()
+    const token = admin.tokens.find(item => classify(item.tokenString, admin.tokens, browser).ok)
     if (!token) return { ok: false, reason: 'not-found' }
     return pairDevice(token.tokenString)
   }
@@ -96,6 +99,10 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
   function refreshCheckedAt() {
     checkedAt.value = Date.now()
   }
+
+  // A browser paired before tokens recorded a browser is linked the first time this store loads.
+  const initial = authorization.value
+  if (initial.ok && !initial.token.browser) admin.linkBrowser(initial.token.id, detectBrowser())
 
   if (import.meta.client && !listening) {
     listening = true
@@ -121,7 +128,7 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
     isAuthorized,
     pairDevice,
     unpairDevice,
-    pairFirstActiveToken,
+    pairFirstUsableToken,
     refreshCheckedAt,
   }
 })

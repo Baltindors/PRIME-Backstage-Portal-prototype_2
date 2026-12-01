@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DeviceToken } from '~/stores/adminTokens'
-import { formatTokenTimestamp } from '~/stores/adminTokens'
+import { formatTokenExpiration } from '~/stores/adminTokens'
 
 const props = withDefaults(defineProps<{
   token: DeviceToken
@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="mt-4">
-      <label :for="`token-string-${token.id}`" class="text-xs font-semibold uppercase tracking-wide text-[#495057]">Raw token string</label>
+      <label :for="`token-string-${token.id}`" class="text-xs font-semibold uppercase tracking-wide text-[#495057]">Token key</label>
       <div class="mt-1 flex flex-col gap-2 sm:flex-row">
         <input
           :id="`token-string-${token.id}`"
@@ -129,14 +129,28 @@ onBeforeUnmount(() => {
           class="inline-flex h-10 shrink-0 items-center justify-center rounded border border-[#0d6efd] px-3 text-sm font-semibold text-[#0d6efd] hover:bg-[#0d6efd] hover:text-white"
           @click="copyValue('token', token.tokenString)"
         >
-          {{ copied === 'token' ? 'Copied!' : 'Copy Token' }}
+          {{ copied === 'token' ? 'Copied!' : 'Copy Key' }}
         </button>
       </div>
+      <p class="mt-1 text-xs text-[#6c757d]">
+        The key identifies this device. It stays the same when the token is extended or renewed.
+      </p>
+    </div>
+
+    <div class="mt-4">
+      <p class="text-xs font-semibold uppercase tracking-wide text-[#495057]">Browser</p>
+      <p class="mt-1 text-sm text-[#212529]">
+        <template v-if="token.browser">{{ token.browser }}. This token only works in this browser.</template>
+        <template v-else>Not linked yet. The first browser that pairs with this token is linked to it.</template>
+      </p>
     </div>
 
     <div v-if="showExtend" class="mt-5">
-      <p class="text-xs font-semibold uppercase tracking-wide text-[#495057]">Expires on</p>
-      <p class="mt-1 text-sm text-[#212529]">{{ formatTokenTimestamp(token.expiresAt) }}</p>
+      <p class="text-xs font-semibold uppercase tracking-wide text-[#495057]">{{ token.browser ? 'Expires on' : 'Expiration' }}</p>
+      <p class="mt-1 text-sm text-[#212529]">{{ formatTokenExpiration(token) }}</p>
+      <p v-if="!token.browser && !revoked" class="mt-1 text-xs text-[#6c757d]">
+        Extending adds to the time the token will be valid once it is paired.
+      </p>
       <div v-if="!revoked" class="mt-3 flex flex-wrap gap-2">
         <button
           v-for="choice in extendChoices"

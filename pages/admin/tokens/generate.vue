@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SELF_SERVICE_OWNER, displayStatus, formatTokenTimestamp } from '~/stores/adminTokens'
+import { SELF_SERVICE_OWNER, displayStatus, formatTokenExpiration, formatTokenTimestamp } from '~/stores/adminTokens'
 
 definePageMeta({ layout: 'admin' })
 
@@ -50,7 +50,7 @@ function revokeSelected() {
   <div>
     <h1 class="text-2xl font-normal tracking-wide text-[#1a73c7]">Token Generator</h1>
     <p class="mt-2 text-sm text-[#495057]">
-      Create and manage device tokens for {{ SELF_SERVICE_OWNER }}. Share the QR code, pairing URL, or token string to pair a device.
+      Create and manage device tokens for {{ SELF_SERVICE_OWNER }}. Share the QR code, pairing URL, or token key to pair a device. The first browser that pairs is linked to the token.
     </p>
 
     <div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -71,7 +71,7 @@ function revokeSelected() {
             @input="error = ''"
           >
           <p v-if="error" id="my-device-label-error" class="mt-1 text-sm text-[#dc3545]">{{ error }}</p>
-          <label for="my-duration" class="mt-3 block text-sm font-medium text-[#212529]">Expiration</label>
+          <label for="my-duration" class="mt-3 block text-sm font-medium text-[#212529]">Valid for</label>
           <select
             id="my-duration"
             v-model.number="durationMonths"
@@ -79,6 +79,7 @@ function revokeSelected() {
           >
             <option v-for="option in durations" :key="option.value" :value="option.value">{{ option.label }}</option>
           </select>
+          <p class="mt-1 text-xs text-[#6c757d]">The time starts when a browser pairs with the token, not when it is created.</p>
           <button
             type="submit"
             class="mt-4 inline-flex h-9 items-center rounded bg-[#0d6efd] px-3 text-sm font-semibold text-white hover:bg-[#0b5ed7]"
@@ -100,7 +101,7 @@ function revokeSelected() {
             >
               <span>
                 <span class="block text-sm font-medium text-[#212529]">{{ token.label }}</span>
-                <span class="mt-1 block text-xs text-[#495057]">Expires {{ formatTokenTimestamp(token.expiresAt) }}</span>
+                <span class="mt-1 block text-xs text-[#495057]">{{ token.browser ? `Expires ${formatTokenExpiration(token)}` : formatTokenExpiration(token) }}</span>
               </span>
               <AdminTokenStatusBadge :status="displayStatus(token)" />
             </button>
@@ -111,7 +112,7 @@ function revokeSelected() {
       <section class="rounded border border-[#dee2e6] p-5 lg:col-span-7">
         <div v-if="!selected" class="flex h-full min-h-48 items-center justify-center text-center">
           <p class="max-w-sm text-sm text-[#495057]">
-            Create a personal token to see its QR code, pairing URL, and token string here.
+            Create a personal token to see its QR code, pairing URL, and token key here.
           </p>
         </div>
         <div v-else>

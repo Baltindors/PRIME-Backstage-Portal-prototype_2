@@ -128,7 +128,7 @@ function submit() {
           @input="error = ''"
         >
 
-        <label for="issue-duration" class="mt-4 block text-sm font-medium text-[#212529]">Expiration</label>
+        <label for="issue-duration" class="mt-4 block text-sm font-medium text-[#212529]">Valid for</label>
         <select
           id="issue-duration"
           v-model.number="durationMonths"
@@ -136,6 +136,7 @@ function submit() {
         >
           <option v-for="option in durations" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
+        <p class="mt-1 text-xs text-[#6c757d]">The time starts when a browser pairs with the token, not when it is issued.</p>
 
         <p v-if="error" id="issue-token-error" class="mt-2 text-sm text-[#dc3545]">{{ error }}</p>
 

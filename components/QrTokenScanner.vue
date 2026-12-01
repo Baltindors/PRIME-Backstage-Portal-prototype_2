@@ -141,10 +141,10 @@ onBeforeUnmount(() => {
       class="h-10 w-full rounded-pill border border-outline text-sm font-medium tracking-[0.02em] text-on-surface hover:bg-hover-fill"
       @click="emit('simulate')"
     >
-      Simulate Scan (Active Token)
+      Simulate Scan (Usable Token)
     </button>
     <p class="text-center text-xs leading-4 tracking-[0.02em] text-subtle">
-      Prototype only. Uses the first active token on this browser.
+      Prototype only. Uses the first unrevoked, unexpired token that is not paired yet or already paired with this browser.
     </p>
   </div>
 </template>

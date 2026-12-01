@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TokenDisplayStatus } from '~/stores/adminTokens'
-import { KNOWN_ADMINS, displayStatus, formatTokenTimestamp } from '~/stores/adminTokens'
+import { KNOWN_ADMINS, displayStatus, formatTokenExpiration, formatTokenTimestamp } from '~/stores/adminTokens'
 
 definePageMeta({ layout: 'admin' })
 
@@ -19,17 +19,20 @@ watch(
 )
 
 const counts = computed(() => {
-  let active = 0
+  let paired = 0
+  let notPaired = 0
   let expiring = 0
   let revokedOrExpired = 0
   for (const token of tokens.tokens) {
     const status = displayStatus(token)
-    if (status === 'active') active += 1
+    if (status === 'paired') paired += 1
+    else if (status === 'not-paired') notPaired += 1
     else if (status === 'expiring') expiring += 1
     else revokedOrExpired += 1
   }
   return {
-    active,
+    paired,
+    notPaired,
     expiring,
     revokedOrExpired,
     total: tokens.tokens.length,
@@ -55,11 +58,13 @@ const visible = computed(() => {
     return token.label.toLowerCase().includes(needle)
       || token.owner.toLowerCase().includes(needle)
       || token.tokenString.toLowerCase().includes(needle)
+      || token.browser.toLowerCase().includes(needle)
   })
 })
 
 const cards = computed(() => [
-  { label: 'Active Tokens', value: counts.value.active },
+  { label: 'Paired Tokens', value: counts.value.paired },
+  { label: 'Not Paired', value: counts.value.notPaired },
   { label: 'Expiring Soon', value: counts.value.expiring },
   { label: 'Revoked / Expired', value: counts.value.revokedOrExpired },
   { label: 'Total Tokens', value: counts.value.total },
@@ -83,7 +88,7 @@ function revoke(id: string) {
       </button>
     </div>
 
-    <div class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div class="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
       <article
         v-for="card in cards"
         :key="card.label"
@@ -101,7 +106,7 @@ function revoke(id: string) {
           id="token-search"
           v-model="query"
           type="search"
-          placeholder="Label, user, or token"
+          placeholder="Label, user, browser, or token key"
           class="mt-1 h-10 w-full rounded border border-[#ced4da] px-3 text-sm outline-none placeholder:text-[#6c757d] focus:border-[#86b7fe] focus:ring-2 focus:ring-[#0d6efd]/25"
         >
       </div>
@@ -124,7 +129,8 @@ function revoke(id: string) {
           class="mt-1 h-10 w-full rounded border border-[#ced4da] bg-white px-3 text-sm outline-none focus:border-[#86b7fe] focus:ring-2 focus:ring-[#0d6efd]/25"
         >
           <option value="all">All</option>
-          <option value="active">Active</option>
+          <option value="paired">Paired</option>
+          <option value="not-paired">Not Paired</option>
           <option value="expiring">Expiring Soon</option>
           <option value="expired">Expired</option>
           <option value="revoked">Revoked</option>
@@ -142,6 +148,7 @@ function revoke(id: string) {
           <tr>
             <th scope="col" class="px-4 py-3 font-semibold">Device Label</th>
             <th scope="col" class="px-4 py-3 font-semibold">Assigned User</th>
+            <th scope="col" class="px-4 py-3 font-semibold">Browser</th>
             <th scope="col" class="px-4 py-3 font-semibold">Issued By</th>
             <th scope="col" class="px-4 py-3 font-semibold">Status</th>
             <th scope="col" class="px-4 py-3 font-semibold">Created</th>
@@ -155,12 +162,16 @@ function revoke(id: string) {
           <tr v-for="token in visible" :key="token.id" class="border-t border-[#dee2e6]">
             <td class="px-4 py-3 font-medium text-[#212529]">{{ token.label }}</td>
             <td class="px-4 py-3 text-[#495057]">{{ token.owner }}</td>
+            <td class="px-4 py-3 text-[#495057]">
+              <template v-if="token.browser">{{ token.browser }}</template>
+              <span v-else aria-label="No browser linked yet">&mdash;</span>
+            </td>
             <td class="px-4 py-3 text-[#495057]">{{ token.issuedBy }}</td>
             <td class="px-4 py-3">
               <AdminTokenStatusBadge :status="displayStatus(token)" />
             </td>
             <td class="whitespace-nowrap px-4 py-3 text-[#495057]">{{ formatTokenTimestamp(token.createdAt) }}</td>
-            <td class="whitespace-nowrap px-4 py-3 text-[#495057]">{{ formatTokenTimestamp(token.expiresAt) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-[#495057]">{{ formatTokenExpiration(token) }}</td>
             <td class="whitespace-nowrap px-4 py-3 text-right">
               <button
                 type="button"
