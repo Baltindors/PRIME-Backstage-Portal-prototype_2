@@ -40,10 +40,7 @@ function onSubmit() {
   selectedId.value = token.id
 }
 
-function revokeSelected() {
-  if (!selected.value) return
-  tokens.revokeToken(selected.value.id)
-}
+const revokeOpen = ref(false)
 </script>
 
 <template>
@@ -131,12 +128,14 @@ function revokeSelected() {
             v-if="selected.status !== 'revoked'"
             type="button"
             class="mt-6 rounded border border-[#dc3545] px-3 py-1.5 text-sm font-semibold text-[#dc3545] hover:bg-[#dc3545] hover:text-white"
-            @click="revokeSelected"
+            @click="revokeOpen = true"
           >
             Revoke Token
           </button>
         </div>
       </section>
     </div>
+
+    <AdminRevokeTokenDialog :open="revokeOpen" :token-id="selected?.id ?? null" @close="revokeOpen = false" />
   </div>
 </template>

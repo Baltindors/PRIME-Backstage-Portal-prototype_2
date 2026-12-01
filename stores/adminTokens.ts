@@ -426,15 +426,8 @@ export const useAdminTokensStore = defineStore('adminTokens', () => {
   function extendToken(id: string, additionalMonths: number) {
     if (!Number.isFinite(additionalMonths) || additionalMonths <= 0) return
     const current = tokens.value.find(token => token.id === id)
-    if (!current || current.status === 'revoked') return
-    if (!current.browser) {
-      // The clock has not started, so a longer extension only lengthens how long the token will be valid once paired.
-      tokens.value = tokens.value.map(token => (
-        token.id === id ? { ...token, durationMonths: token.durationMonths + additionalMonths } : token
-      ))
-      publish()
-      return
-    }
+    // A token that is not paired has no clock to extend. Revoked tokens cannot be extended.
+    if (!current || current.status === 'revoked' || !current.browser) return
     const now = new Date()
     const expires = new Date(current.expiresAt)
     const base = !Number.isNaN(expires.getTime()) && expires.getTime() > now.getTime() ? expires : now

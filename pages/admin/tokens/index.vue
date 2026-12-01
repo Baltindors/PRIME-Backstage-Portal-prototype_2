@@ -10,6 +10,7 @@ const ownerFilter = ref('all')
 const statusFilter = ref<'all' | TokenDisplayStatus>('all')
 const issueOpen = ref(false)
 const shareId = ref<string | null>(null)
+const revokeId = ref<string | null>(null)
 
 watch(
   () => shareId.value !== null && tokens.tokens.some(token => token.id === shareId.value),
@@ -69,10 +70,6 @@ const cards = computed(() => [
   { label: 'Revoked / Expired', value: counts.value.revokedOrExpired },
   { label: 'Total Tokens', value: counts.value.total },
 ])
-
-function revoke(id: string) {
-  tokens.revokeToken(id)
-}
 </script>
 
 <template>
@@ -184,7 +181,7 @@ function revoke(id: string) {
                 v-if="token.status !== 'revoked'"
                 type="button"
                 class="ml-2 rounded border border-[#dc3545] px-3 py-1 text-xs font-semibold text-[#dc3545] hover:bg-[#dc3545] hover:text-white"
-                @click="revoke(token.id)"
+                @click="revokeId = token.id"
               >
                 Revoke
               </button>
@@ -196,5 +193,6 @@ function revoke(id: string) {
 
     <AdminIssueTokenDialog :open="issueOpen" @close="issueOpen = false" />
     <AdminTokenDetailDialog :open="shareId !== null" :token-id="shareId" @close="shareId = null" />
+    <AdminRevokeTokenDialog :open="revokeId !== null" :token-id="revokeId" @close="revokeId = null" />
   </div>
 </template>

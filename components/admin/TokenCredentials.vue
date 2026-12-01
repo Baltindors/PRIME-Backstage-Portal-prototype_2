@@ -24,6 +24,7 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 const pairingUrl = computed(() => tokens.getPairingUrl(props.token.tokenString))
 const revoked = computed(() => props.token.status === 'revoked')
+const canExtend = computed(() => !revoked.value && props.token.browser !== '')
 
 function copyWithFallback(value: string): boolean {
   const area = fallbackCopy.value
@@ -149,9 +150,9 @@ onBeforeUnmount(() => {
       <p class="text-xs font-semibold uppercase tracking-wide text-[#495057]">{{ token.browser ? 'Expires on' : 'Expiration' }}</p>
       <p class="mt-1 text-sm text-[#212529]">{{ formatTokenExpiration(token) }}</p>
       <p v-if="!token.browser && !revoked" class="mt-1 text-xs text-[#6c757d]">
-        Extending adds to the time the token will be valid once it is paired.
+        The token can be extended once it is paired.
       </p>
-      <div v-if="!revoked" class="mt-3 flex flex-wrap gap-2">
+      <div v-if="canExtend" class="mt-3 flex flex-wrap gap-2">
         <button
           v-for="choice in extendChoices"
           :key="choice.months"
