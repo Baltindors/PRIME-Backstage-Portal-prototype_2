@@ -152,6 +152,7 @@ const EVENT_MODES: EventMode[] = ['individual', 'teams', 'categories', 'catteams
 const ROLE_IDS: RoleId[] = ['av-tech', 'moderator', 'faculty', 'program-manager']
 const TIMER_PHASES: TimerPhase[] = ['countdown', 'live', 'ended']
 const DEFAULT_PROGRAM_SECONDS = 60 * 60
+const DEFAULT_REGISTRATION_SECONDS = 15 * 60
 const SESSION_KEY = 'prime-portal-session'
 
 interface PersistedSession {
@@ -164,6 +165,7 @@ interface PersistedSession {
   timerPhase: TimerPhase
   sessionTimer: number
   programDurationSeconds: number
+  registrationWindowSeconds: number
   countdownTotalSeconds: number
   timerPaused: boolean
   activeTab: TabId | null
@@ -206,6 +208,9 @@ function readPersistedSession(): PersistedSession | null {
     const programDurationSeconds = typeof parsed.programDurationSeconds === 'number' && parsed.programDurationSeconds > 0
       ? parsed.programDurationSeconds
       : DEFAULT_PROGRAM_SECONDS
+    const registrationWindowSeconds = typeof parsed.registrationWindowSeconds === 'number' && parsed.registrationWindowSeconds > 0
+      ? parsed.registrationWindowSeconds
+      : DEFAULT_REGISTRATION_SECONDS
     const countdownTotalSeconds = typeof parsed.countdownTotalSeconds === 'number' && parsed.countdownTotalSeconds > 0
       ? parsed.countdownTotalSeconds
       : Math.max(10, sessionTimer)
@@ -219,6 +224,7 @@ function readPersistedSession(): PersistedSession | null {
       timerPhase,
       sessionTimer,
       programDurationSeconds,
+      registrationWindowSeconds,
       countdownTotalSeconds,
       timerPaused: parsed.timerPaused === true,
       activeTab,
@@ -250,6 +256,7 @@ export const useSessionStore = defineStore('session', () => {
   const timerPhase = ref<TimerPhase>(saved?.timerPhase ?? 'live')
   const sessionTimer = ref(saved?.sessionTimer ?? 0)
   const programDurationSeconds = ref(saved?.programDurationSeconds ?? DEFAULT_PROGRAM_SECONDS)
+  const registrationWindowSeconds = ref(saved?.registrationWindowSeconds ?? DEFAULT_REGISTRATION_SECONDS)
   const countdownTotalSeconds = ref(saved?.countdownTotalSeconds ?? 10)
   const timerPaused = ref(saved?.timerPaused ?? false)
   const activeTab = ref<TabId | null>(saved?.activeTab ?? null)
@@ -287,6 +294,7 @@ export const useSessionStore = defineStore('session', () => {
       timerPhase.value = 'live'
       sessionTimer.value = timerFor(role.id)
       programDurationSeconds.value = DEFAULT_PROGRAM_SECONDS
+      registrationWindowSeconds.value = DEFAULT_REGISTRATION_SECONDS
       timerPaused.value = false
     }
     activeTab.value = role.def
@@ -318,11 +326,13 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
-  function configureSchedule(startMs: number, durationMinutes: number) {
+  function configureSchedule(startMs: number, durationMinutes: number, registrationMinutes = 15) {
     const safeMinutes = Number.isFinite(durationMinutes) ? Math.min(480, Math.max(5, Math.round(durationMinutes))) : 60
+    const safeRegMinutes = Number.isFinite(registrationMinutes) ? Math.min(180, Math.max(1, Math.round(registrationMinutes))) : 15
     const durationSec = safeMinutes * 60
     const now = Date.now()
     programDurationSeconds.value = durationSec
+    registrationWindowSeconds.value = safeRegMinutes * 60
     timerPaused.value = false
 
     if (startMs > now) {
@@ -343,19 +353,6 @@ export const useSessionStore = defineStore('session', () => {
       sessionLive.value = false
       sessionTimer.value = 0
     }
-  }
-
-  function startStandbyCountdown(seconds = 10, durationMinutes?: number) {
-    const safeSeconds = Math.max(1, Math.round(seconds))
-    if (typeof durationMinutes === 'number' && Number.isFinite(durationMinutes)) {
-      const safeMinutes = Math.min(480, Math.max(5, Math.round(durationMinutes)))
-      programDurationSeconds.value = safeMinutes * 60
-    }
-    timerPhase.value = 'countdown'
-    sessionLive.value = false
-    timerPaused.value = false
-    sessionTimer.value = safeSeconds
-    countdownTotalSeconds.value = safeSeconds
   }
 
   function adjustSessionTimer(seconds: number) {
@@ -411,6 +408,7 @@ export const useSessionStore = defineStore('session', () => {
     timerPhase.value = 'live'
     sessionTimer.value = 0
     programDurationSeconds.value = DEFAULT_PROGRAM_SECONDS
+    registrationWindowSeconds.value = DEFAULT_REGISTRATION_SECONDS
     countdownTotalSeconds.value = 10
     timerPaused.value = false
     activeTab.value = null
@@ -428,6 +426,7 @@ export const useSessionStore = defineStore('session', () => {
       timerPhase: timerPhase.value,
       sessionTimer: sessionTimer.value,
       programDurationSeconds: programDurationSeconds.value,
+      registrationWindowSeconds: registrationWindowSeconds.value,
       countdownTotalSeconds: countdownTotalSeconds.value,
       timerPaused: timerPaused.value,
       activeTab: activeTab.value,
@@ -452,6 +451,7 @@ export const useSessionStore = defineStore('session', () => {
     timerPhase,
     sessionTimer,
     programDurationSeconds,
+    registrationWindowSeconds,
     countdownTotalSeconds,
     timerPaused,
     activeTab,
@@ -461,7 +461,6 @@ export const useSessionStore = defineStore('session', () => {
     setRoleAndUser,
     tickSessionTimer,
     configureSchedule,
-    startStandbyCountdown,
     adjustSessionTimer,
     setTimerPaused,
     restartSessionTimer,

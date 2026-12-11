@@ -78,10 +78,17 @@ const isStandbyRollIn = computed(() => (
   session.timerPhase === 'countdown' && session.sessionTimer > 0 && session.sessionTimer <= 10
 ))
 
+const isRegistrationWindow = computed(() => (
+  session.timerPhase === 'countdown'
+  && session.sessionTimer > 10
+  && session.sessionTimer <= session.registrationWindowSeconds
+))
+
 const timerLabel = computed(() => {
   if (session.timerPhase === 'countdown') {
     if (session.timerPaused) return `HOLD • T−${clock.value} to Air`
     if (isStandbyRollIn.value) return `STANDBY • Live in ${session.sessionTimer}s`
+    if (isRegistrationWindow.value) return `REGISTRATION • ${clock.value} to Air`
     return `T-MINUS • ${clock.value} to Air`
   }
   if (session.timerPhase === 'live') {
@@ -94,6 +101,7 @@ const timerLabel = computed(() => {
 const timerShortLabel = computed(() => {
   if (session.timerPhase === 'countdown') {
     if (isStandbyRollIn.value) return `LIVE IN ${session.sessionTimer}s`
+    if (isRegistrationWindow.value) return `REG ${clock.value}`
     return `T− ${clock.value}`
   }
   if (session.timerPhase === 'live') return `ON AIR ${clock.value}`
@@ -102,9 +110,9 @@ const timerShortLabel = computed(() => {
 
 const timerPillClass = computed(() => {
   if (session.timerPhase === 'countdown') {
-    return isStandbyRollIn.value
-      ? 'bg-[#FFE08A] text-[#3F2000] ring-2 ring-[#E8710A]/50'
-      : 'bg-[#FFEFD0] text-[#4A2800]'
+    if (isStandbyRollIn.value) return 'bg-[#FFE08A] text-[#3F2000] ring-2 ring-[#E8710A]/50'
+    if (isRegistrationWindow.value) return 'bg-[#D3E3FD] text-[#041E49]'
+    return 'bg-[#FFEFD0] text-[#4A2800]'
   }
   if (session.timerPhase === 'live') return 'bg-[#FFDAD6] text-[#410002]'
   return 'bg-[#E3E2E6] text-[#44474E]'
@@ -112,7 +120,9 @@ const timerPillClass = computed(() => {
 
 const timerDotClass = computed(() => {
   if (session.timerPhase === 'countdown') {
-    return isStandbyRollIn.value && !session.timerPaused ? 'pulse pulse-amber' : 'dot-amber'
+    if (isStandbyRollIn.value && !session.timerPaused) return 'pulse pulse-amber'
+    if (isRegistrationWindow.value) return 'dot-blue'
+    return 'dot-amber'
   }
   if (session.timerPhase === 'live') {
     return session.timerPaused ? 'dot-red' : 'pulse'
@@ -276,7 +286,8 @@ onBeforeUnmount(() => {
 }
 
 .dot-red,
-.dot-amber {
+.dot-amber,
+.dot-blue {
   width: 10px;
   height: 10px;
   flex-shrink: 0;
@@ -289,6 +300,10 @@ onBeforeUnmount(() => {
 
 .dot-amber {
   background: #e8710a;
+}
+
+.dot-blue {
+  background: #0a56d0;
 }
 
 .pulse {

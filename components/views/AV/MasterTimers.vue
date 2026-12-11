@@ -20,10 +20,16 @@ function toLocalInput(date: Date) {
   return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}T${part(date.getHours())}:${part(date.getMinutes())}`
 }
 
+const initialRegMinutes = Math.round(session.registrationWindowSeconds / 60)
+const presetRegValues = ['15', '30', '45'] as const
+const initialRegPreset = presetRegValues.includes(String(initialRegMinutes) as typeof presetRegValues[number])
+  ? String(initialRegMinutes)
+  : 'custom'
+
 const startAt = ref(toLocalInput(new Date(Date.now() - 15 * 60 * 1000)))
-const registrationWindow = ref('15')
-const customWindow = ref(20)
-const programLength = ref(60)
+const registrationWindow = ref(initialRegPreset)
+const customWindow = ref(initialRegPreset === 'custom' ? initialRegMinutes : 20)
+const programLength = ref(Math.round(session.programDurationSeconds / 60))
 
 const clock = computed(() => {
   const total = Math.max(0, session.sessionTimer)
@@ -38,14 +44,40 @@ const isStandbyRollIn = computed(() => (
   session.timerPhase === 'countdown' && session.sessionTimer > 0 && session.sessionTimer <= 10
 ))
 
+const isRegistrationWindow = computed(() => (
+  session.timerPhase === 'countdown'
+  && session.sessionTimer > 10
+  && session.sessionTimer <= session.registrationWindowSeconds
+))
+
 const isWrapWarning = computed(() => (
   session.timerPhase === 'live' && session.sessionTimer > 0 && session.sessionTimer <= 10
 ))
 
+const phaseBadgeLabel = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    if (isStandbyRollIn.value) return 'Standby'
+    if (isRegistrationWindow.value) return 'Registration'
+    return 'Pre-Show'
+  }
+  if (session.timerPhase === 'live') return 'On Air'
+  return 'Wrap'
+})
+
+const phaseBadgeClass = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    if (isRegistrationWindow.value) return 'bg-[#38BDF8]/20 text-[#7DD3FC]'
+    return 'bg-[#F59E0B]/20 text-[#FFD54F]'
+  }
+  if (session.timerPhase === 'live') return 'bg-[#BA1A1A]/25 text-[#FF8A80]'
+  return 'bg-white/10 text-[#9AA0A6]'
+})
+
 const phaseLabel = computed(() => {
   if (session.timerPhase === 'countdown') {
-    if (session.timerPaused) return 'PRE-SHOW • HOLD'
+    if (session.timerPaused) return isRegistrationWindow.value ? 'REGISTRATION • HOLD' : 'PRE-SHOW • HOLD'
     if (isStandbyRollIn.value) return 'STANDBY • GOING LIVE IN'
+    if (isRegistrationWindow.value) return 'REGISTRATION OPEN • T-MINUS TO AIR'
     return 'PRE-SHOW • T-MINUS TO AIR'
   }
   if (session.timerPhase === 'live') {
@@ -56,20 +88,30 @@ const phaseLabel = computed(() => {
 })
 
 const phaseTone = computed(() => {
-  if (session.timerPhase === 'countdown') return isStandbyRollIn.value ? 'text-[#FFD54F]' : 'text-[#FFB74D]'
+  if (session.timerPhase === 'countdown') {
+    if (isStandbyRollIn.value) return 'text-[#FFD54F]'
+    if (isRegistrationWindow.value) return 'text-[#7DD3FC]'
+    return 'text-[#FFB74D]'
+  }
   if (session.timerPhase === 'live') return 'text-[#FF8A80]'
   return 'text-[#9AA0A6]'
 })
 
 const barColor = computed(() => {
-  if (session.timerPhase === 'countdown') return isStandbyRollIn.value ? 'bg-[#F59E0B]' : 'bg-[#E8710A]'
+  if (session.timerPhase === 'countdown') {
+    if (isStandbyRollIn.value) return 'bg-[#F59E0B]'
+    if (isRegistrationWindow.value) return 'bg-[#38BDF8]'
+    return 'bg-[#E8710A]'
+  }
   if (session.timerPhase === 'live') return 'bg-[#BA1A1A]'
   return 'bg-[#5F6368]'
 })
 
 const progress = computed(() => {
   if (session.timerPhase === 'countdown') {
-    const total = Math.max(1, session.countdownTotalSeconds)
+    const total = isRegistrationWindow.value
+      ? Math.max(1, session.registrationWindowSeconds)
+      : Math.max(1, session.countdownTotalSeconds)
     return Math.min(100, Math.max(0, (session.sessionTimer / total) * 100))
   }
   if (session.timerPhase === 'live') {
@@ -79,26 +121,61 @@ const progress = computed(() => {
   return 0
 })
 
-const targetClockTime = computed(() => {
-  const target = new Date(Date.now() + Math.max(0, session.sessionTimer) * 1000)
-  return target.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+function formatWallTime(ms: number) {
+  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+const scheduleMilestones = computed(() => {
+  const now = Date.now()
+  const remainingMs = Math.max(0, session.sessionTimer) * 1000
+  const regMs = session.registrationWindowSeconds * 1000
+  const progMs = session.programDurationSeconds * 1000
+
+  let showtimeMs: number
+  let hardOutMs: number
+  if (session.timerPhase === 'countdown') {
+    showtimeMs = now + remainingMs
+    hardOutMs = showtimeMs + progMs
+  }
+  else if (session.timerPhase === 'live') {
+    hardOutMs = now + remainingMs
+    showtimeMs = hardOutMs - progMs
+  }
+  else {
+    hardOutMs = now
+    showtimeMs = hardOutMs - progMs
+  }
+  const doorsOpenMs = showtimeMs - regMs
+
+  return {
+    doorsOpen: formatWallTime(doorsOpenMs),
+    showtime: formatWallTime(showtimeMs),
+    hardOut: formatWallTime(hardOutMs),
+  }
 })
 
 const programMinutes = computed(() => Math.round(session.programDurationSeconds / 60))
+const registrationMinutes = computed(() => Math.round(session.registrationWindowSeconds / 60))
 
 const subLine = computed(() => {
   if (session.timerPaused) {
-    return session.timerPhase === 'countdown' ? 'Countdown on hold.' : 'Stage clock on hold.'
+    if (session.timerPhase === 'countdown') {
+      return isRegistrationWindow.value ? 'Registration countdown on hold.' : 'Countdown on hold.'
+    }
+    return 'Stage clock on hold.'
   }
   if (session.timerPhase === 'countdown') {
     if (isStandbyRollIn.value) {
       return `Standby all positions — ON AIR (${programMinutes.value} min) starts automatically at zero.`
     }
-    return `Showtime at ${targetClockTime.value} · Program length ${programMinutes.value} min.`
+    if (isRegistrationWindow.value) {
+      return `Doors open (${registrationMinutes.value} min reg) · Showtime at ${scheduleMilestones.value.showtime} · Hard out ${scheduleMilestones.value.hardOut}.`
+    }
+    return `Doors open at ${scheduleMilestones.value.doorsOpen} (${registrationMinutes.value} min reg) · Showtime at ${scheduleMilestones.value.showtime}.`
   }
   if (session.timerPhase === 'live') {
     if (isWrapWarning.value) return `Hard out in ${session.sessionTimer}s — prepare to wrap.`
-    return `Hard out at ${targetClockTime.value}.`
+    return `Hard out at ${scheduleMilestones.value.hardOut}.`
   }
   return 'Hard out reached. Program complete.'
 })
@@ -111,16 +188,14 @@ function restart() {
   const minutes = Number(programLength.value)
   const safe = Number.isFinite(minutes) ? Math.min(480, Math.max(5, Math.round(minutes))) : 60
   programLength.value = safe
+
+  const rawReg = registrationWindow.value === 'custom' ? Number(customWindow.value) : Number(registrationWindow.value)
+  const safeReg = Number.isFinite(rawReg) ? Math.min(180, Math.max(1, Math.round(rawReg))) : 15
+  if (registrationWindow.value === 'custom') customWindow.value = safeReg
+
   const start = new Date(startAt.value)
   const startMs = Number.isNaN(start.getTime()) ? Date.now() : start.getTime()
-  session.configureSchedule(startMs, safe)
-}
-
-function cueTenSecondStandby() {
-  const minutes = Number(programLength.value)
-  const safe = Number.isFinite(minutes) ? Math.min(480, Math.max(5, Math.round(minutes))) : 60
-  programLength.value = safe
-  session.startStandbyCountdown(10, safe)
+  session.configureSchedule(startMs, safe, safeReg)
 }
 
 function adjust(seconds: number) {
@@ -141,13 +216,9 @@ function adjust(seconds: number) {
         </h1>
         <span
           class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]"
-          :class="session.timerPhase === 'countdown'
-            ? 'bg-[#F59E0B]/20 text-[#FFD54F]'
-            : session.timerPhase === 'live'
-              ? 'bg-[#BA1A1A]/25 text-[#FF8A80]'
-              : 'bg-white/10 text-[#9AA0A6]'"
+          :class="phaseBadgeClass"
         >
-          {{ session.timerPhase === 'countdown' ? 'Pre-Show' : session.timerPhase === 'live' ? 'On Air' : 'Wrap' }}
+          {{ phaseBadgeLabel }}
         </span>
       </div>
 
@@ -161,6 +232,11 @@ function adjust(seconds: number) {
           <span
             v-else-if="isStandbyRollIn && !session.timerPaused"
             class="pulse pulse-amber"
+            aria-hidden="true"
+          />
+          <span
+            v-else-if="isRegistrationWindow"
+            class="h-2.5 w-2.5 shrink-0 rounded-full bg-[#38BDF8]"
             aria-hidden="true"
           />
           <span
@@ -206,6 +282,51 @@ function adjust(seconds: number) {
         <div v-if="!isStandbyRollIn" aria-hidden="true" class="mt-1.5 h-2 overflow-hidden rounded bg-[#3A3D42]">
           <div class="h-2 rounded transition-[width] duration-300" :class="barColor" :style="{ width: `${progress}%` }" />
         </div>
+
+        <dl class="mt-2 grid grid-cols-3 gap-2 rounded-xl bg-white/[0.04] p-2.5 sm:gap-3 sm:p-3">
+          <div
+            class="rounded-lg px-2 py-1.5 transition-colors"
+            :class="isRegistrationWindow ? 'bg-[#38BDF8]/15 ring-1 ring-[#38BDF8]/50' : ''"
+          >
+            <dt class="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9AA0A6]">
+              Doors / Reg
+            </dt>
+            <dd class="mt-0.5 font-mono text-sm font-semibold tabular-nums" :class="isRegistrationWindow ? 'text-[#7DD3FC]' : 'text-[#E3E2E6]'">
+              {{ scheduleMilestones.doorsOpen }}
+            </dd>
+            <dd class="text-[11px] text-[#9AA0A6]">
+              {{ registrationMinutes }} min window
+            </dd>
+          </div>
+          <div
+            class="rounded-lg px-2 py-1.5 transition-colors"
+            :class="session.timerPhase === 'live' ? 'bg-[#BA1A1A]/20 ring-1 ring-[#FF8A80]/40' : ''"
+          >
+            <dt class="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9AA0A6]">
+              Showtime
+            </dt>
+            <dd class="mt-0.5 font-mono text-sm font-semibold tabular-nums" :class="session.timerPhase === 'live' ? 'text-[#FF8A80]' : 'text-[#E3E2E6]'">
+              {{ scheduleMilestones.showtime }}
+            </dd>
+            <dd class="text-[11px] text-[#9AA0A6]">
+              {{ programMinutes }} min live
+            </dd>
+          </div>
+          <div
+            class="rounded-lg px-2 py-1.5 transition-colors"
+            :class="session.timerPhase === 'ended' ? 'bg-white/10 ring-1 ring-white/25' : ''"
+          >
+            <dt class="text-[11px] font-medium uppercase tracking-[0.06em] text-[#9AA0A6]">
+              Hard Out
+            </dt>
+            <dd class="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[#E3E2E6]">
+              {{ scheduleMilestones.hardOut }}
+            </dd>
+            <dd class="text-[11px] text-[#9AA0A6]">
+              Program wrap
+            </dd>
+          </div>
+        </dl>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-3.5">
@@ -217,12 +338,6 @@ function adjust(seconds: number) {
             <path d="M8 5v14l11-7z" />
           </svg>
           {{ session.timerPaused ? 'Resume clock' : 'Hold clock' }}
-        </button>
-        <button type="button" class="text-btn text-btn-amber" @click="cueTenSecondStandby">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z" />
-          </svg>
-          Cue 10s Standby
         </button>
       </div>
     </section>
@@ -480,15 +595,6 @@ select.field-input {
 
 .text-btn:hover {
   background: #4a4d52;
-}
-
-.text-btn-amber {
-  background: rgba(245, 158, 11, 0.18);
-  color: #ffd54f;
-}
-
-.text-btn-amber:hover {
-  background: rgba(245, 158, 11, 0.28);
 }
 
 .pulse {
