@@ -34,21 +34,73 @@ const clock = computed(() => {
   return `${part(hours)}:${part(minutes)}:${part(seconds)}`
 })
 
-const progress = computed(() => {
-  const total = Math.max(1, Number(programLength.value) || 0) * 60
-  if (total <= 0) return 0
-  return Math.min(100, Math.max(0, (session.sessionTimer / total) * 100))
+const isStandbyRollIn = computed(() => (
+  session.timerPhase === 'countdown' && session.sessionTimer > 0 && session.sessionTimer <= 10
+))
+
+const isWrapWarning = computed(() => (
+  session.timerPhase === 'live' && session.sessionTimer > 0 && session.sessionTimer <= 10
+))
+
+const phaseLabel = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    if (session.timerPaused) return 'PRE-SHOW • HOLD'
+    if (isStandbyRollIn.value) return 'STANDBY • GOING LIVE IN'
+    return 'PRE-SHOW • T-MINUS TO AIR'
+  }
+  if (session.timerPhase === 'live') {
+    if (session.timerPaused) return 'ON AIR • HOLD'
+    return 'ON AIR • TIME REMAINING'
+  }
+  return 'WRAP • PROGRAM COMPLETE'
 })
 
-const endsAt = computed(() => {
-  const end = new Date(Date.now() + Math.max(0, session.sessionTimer) * 1000)
-  return end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const phaseTone = computed(() => {
+  if (session.timerPhase === 'countdown') return isStandbyRollIn.value ? 'text-[#FFD54F]' : 'text-[#FFB74D]'
+  if (session.timerPhase === 'live') return 'text-[#FF8A80]'
+  return 'text-[#9AA0A6]'
 })
+
+const barColor = computed(() => {
+  if (session.timerPhase === 'countdown') return isStandbyRollIn.value ? 'bg-[#F59E0B]' : 'bg-[#E8710A]'
+  if (session.timerPhase === 'live') return 'bg-[#BA1A1A]'
+  return 'bg-[#5F6368]'
+})
+
+const progress = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    const total = Math.max(1, session.countdownTotalSeconds)
+    return Math.min(100, Math.max(0, (session.sessionTimer / total) * 100))
+  }
+  if (session.timerPhase === 'live') {
+    const total = Math.max(1, session.programDurationSeconds)
+    return Math.min(100, Math.max(0, (session.sessionTimer / total) * 100))
+  }
+  return 0
+})
+
+const targetClockTime = computed(() => {
+  const target = new Date(Date.now() + Math.max(0, session.sessionTimer) * 1000)
+  return target.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+})
+
+const programMinutes = computed(() => Math.round(session.programDurationSeconds / 60))
 
 const subLine = computed(() => {
-  if (session.timerPaused) return 'Paused.'
-  if (session.sessionTimer <= 0) return 'Session ended.'
-  return `Session ends at ${endsAt.value}.`
+  if (session.timerPaused) {
+    return session.timerPhase === 'countdown' ? 'Countdown on hold.' : 'Stage clock on hold.'
+  }
+  if (session.timerPhase === 'countdown') {
+    if (isStandbyRollIn.value) {
+      return `Standby all positions — ON AIR (${programMinutes.value} min) starts automatically at zero.`
+    }
+    return `Showtime at ${targetClockTime.value} · Program length ${programMinutes.value} min.`
+  }
+  if (session.timerPhase === 'live') {
+    if (isWrapWarning.value) return `Hard out in ${session.sessionTimer}s — prepare to wrap.`
+    return `Hard out at ${targetClockTime.value}.`
+  }
+  return 'Hard out reached. Program complete.'
 })
 
 function togglePause() {
@@ -61,8 +113,14 @@ function restart() {
   programLength.value = safe
   const start = new Date(startAt.value)
   const startMs = Number.isNaN(start.getTime()) ? Date.now() : start.getTime()
-  const remaining = Math.round((startMs + safe * 60 * 1000 - Date.now()) / 1000)
-  session.restartSessionTimer(Math.max(0, remaining))
+  session.configureSchedule(startMs, safe)
+}
+
+function cueTenSecondStandby() {
+  const minutes = Number(programLength.value)
+  const safe = Number.isFinite(minutes) ? Math.min(480, Math.max(5, Math.round(minutes))) : 60
+  programLength.value = safe
+  session.startStandbyCountdown(10, safe)
 }
 
 function adjust(seconds: number) {
@@ -72,26 +130,85 @@ function adjust(seconds: number) {
 
 <template>
   <div class="grid grid-cols-1 gap-4 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] xl:gap-6">
-    <section aria-labelledby="master-title" class="flex min-h-[280px] flex-col gap-4 rounded-[20px] bg-[#1A1C1E] px-4 py-5 text-[#E3E2E6] sm:gap-[18px] sm:px-7 sm:py-6 xl:min-h-0">
-      <h1 id="master-title" class="m-0 text-sm font-medium leading-5 tracking-[0.1em] text-[#C4C6D0]">
-        MASTER CLOCK
-      </h1>
+    <section
+      aria-labelledby="master-title"
+      class="flex min-h-[280px] flex-col gap-4 rounded-[20px] bg-[#1A1C1E] px-4 py-5 text-[#E3E2E6] transition-shadow sm:gap-[18px] sm:px-7 sm:py-6 xl:min-h-0"
+      :class="isStandbyRollIn && !session.timerPaused ? 'ring-2 ring-[#F59E0B]/80' : ''"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <h1 id="master-title" class="m-0 text-sm font-medium leading-5 tracking-[0.1em] text-[#C4C6D0]">
+          MASTER CLOCK
+        </h1>
+        <span
+          class="rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em]"
+          :class="session.timerPhase === 'countdown'
+            ? 'bg-[#F59E0B]/20 text-[#FFD54F]'
+            : session.timerPhase === 'live'
+              ? 'bg-[#BA1A1A]/25 text-[#FF8A80]'
+              : 'bg-white/10 text-[#9AA0A6]'"
+        >
+          {{ session.timerPhase === 'countdown' ? 'Pre-Show' : session.timerPhase === 'live' ? 'On Air' : 'Wrap' }}
+        </span>
+      </div>
 
       <div class="flex min-h-0 flex-1 flex-col justify-center gap-2.5">
-        <span class="inline-flex items-center gap-2.5 text-[15px] font-bold leading-5 tracking-[0.12em] text-[#FF8A80]">
-          <span v-if="session.sessionLive && !session.timerPaused" class="pulse" aria-hidden="true" />
-          LIVE SESSION • REMAINING
+        <span class="inline-flex items-center gap-2.5 text-[15px] font-bold leading-5 tracking-[0.12em]" :class="phaseTone">
+          <span
+            v-if="session.timerPhase === 'live' && !session.timerPaused"
+            class="pulse"
+            aria-hidden="true"
+          />
+          <span
+            v-else-if="isStandbyRollIn && !session.timerPaused"
+            class="pulse pulse-amber"
+            aria-hidden="true"
+          />
+          <span
+            v-else-if="session.timerPhase === 'countdown'"
+            class="h-2.5 w-2.5 shrink-0 rounded-full bg-[#E8710A]"
+            aria-hidden="true"
+          />
+          {{ phaseLabel }}
         </span>
-        <span role="timer" class="max-w-full font-mono text-[clamp(40px,14vw,116px)] font-medium leading-none tracking-[-0.01em] text-white tabular-nums">
-          {{ clock }}
+
+        <div v-if="isStandbyRollIn" class="flex flex-col gap-3">
+          <div class="flex items-baseline gap-4">
+            <span
+              role="timer"
+              aria-live="assertive"
+              class="font-mono text-[clamp(64px,18vw,136px)] font-bold leading-none text-[#FFD54F] tabular-nums"
+            >
+              {{ session.sessionTimer }}
+            </span>
+            <span class="font-mono text-xl font-medium text-[#C4C6D0] tabular-nums sm:text-2xl">
+              T−{{ clock }}
+            </span>
+          </div>
+          <div class="grid grid-cols-10 gap-1.5" aria-hidden="true">
+            <span
+              v-for="pip in 10"
+              :key="pip"
+              class="h-2.5 rounded-sm transition-colors duration-200"
+              :class="pip <= session.sessionTimer ? 'bg-[#F59E0B]' : 'bg-[#3A3D42]'"
+            />
+          </div>
+        </div>
+
+        <span
+          v-else
+          role="timer"
+          class="max-w-full font-mono text-[clamp(40px,14vw,116px)] font-medium leading-none tracking-[-0.01em] text-white tabular-nums"
+        >
+          {{ session.timerPhase === 'countdown' ? `T−${clock}` : clock }}
         </span>
+
         <span class="text-[15px] leading-[22px] text-[#A9ACB4]">{{ subLine }}</span>
-        <div aria-hidden="true" class="mt-1.5 h-2 overflow-hidden rounded bg-[#3A3D42]">
-          <div class="h-2 rounded bg-[#BA1A1A]" :style="{ width: `${progress}%` }" />
+        <div v-if="!isStandbyRollIn" aria-hidden="true" class="mt-1.5 h-2 overflow-hidden rounded bg-[#3A3D42]">
+          <div class="h-2 rounded transition-[width] duration-300" :class="barColor" :style="{ width: `${progress}%` }" />
         </div>
       </div>
 
-      <div class="flex flex-col gap-2.5 border-t border-white/10 pt-3.5">
+      <div class="flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-3.5">
         <button type="button" class="text-btn" :aria-pressed="session.timerPaused" @click="togglePause">
           <svg v-if="!session.timerPaused" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
             <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
@@ -99,7 +216,13 @@ function adjust(seconds: number) {
           <svg v-else aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
             <path d="M8 5v14l11-7z" />
           </svg>
-          {{ session.timerPaused ? 'Resume timer' : 'Pause timer' }}
+          {{ session.timerPaused ? 'Resume clock' : 'Hold clock' }}
+        </button>
+        <button type="button" class="text-btn text-btn-amber" @click="cueTenSecondStandby">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42A8.962 8.962 0 0 0 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9a8.994 8.994 0 0 0 7.03-14.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z" />
+          </svg>
+          Cue 10s Standby
         </button>
       </div>
     </section>
@@ -359,6 +482,15 @@ select.field-input {
   background: #4a4d52;
 }
 
+.text-btn-amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #ffd54f;
+}
+
+.text-btn-amber:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
 .pulse {
   position: relative;
   width: 10px;
@@ -375,6 +507,11 @@ select.field-input {
   border-radius: 9999px;
   background: #ba1a1a;
   animation: timer-pulse 1.6s ease-out infinite;
+}
+
+.pulse-amber,
+.pulse-amber::after {
+  background: #f59e0b;
 }
 
 @keyframes timer-pulse {

@@ -2,6 +2,8 @@ export type EventMode = 'individual' | 'teams' | 'categories' | 'catteams'
 
 export type RoleId = 'av-tech' | 'moderator' | 'faculty' | 'program-manager'
 
+export type TimerPhase = 'countdown' | 'live' | 'ended'
+
 export type TabId =
   | 'master-timers'
   | 'program-flow'
@@ -148,6 +150,8 @@ export const ROLES: Role[] = [
 
 const EVENT_MODES: EventMode[] = ['individual', 'teams', 'categories', 'catteams']
 const ROLE_IDS: RoleId[] = ['av-tech', 'moderator', 'faculty', 'program-manager']
+const TIMER_PHASES: TimerPhase[] = ['countdown', 'live', 'ended']
+const DEFAULT_PROGRAM_SECONDS = 60 * 60
 const SESSION_KEY = 'prime-portal-session'
 
 interface PersistedSession {
@@ -157,7 +161,10 @@ interface PersistedSession {
   userName: string
   staffCode: string
   sessionLive: boolean
+  timerPhase: TimerPhase
   sessionTimer: number
+  programDurationSeconds: number
+  countdownTotalSeconds: number
   timerPaused: boolean
   activeTab: TabId | null
 }
@@ -178,6 +185,10 @@ function isTabId(value: unknown): value is TabId {
   return typeof value === 'string' && value in TABS
 }
 
+function isTimerPhase(value: unknown): value is TimerPhase {
+  return typeof value === 'string' && TIMER_PHASES.includes(value as TimerPhase)
+}
+
 function readPersistedSession(): PersistedSession | null {
   if (typeof sessionStorage === 'undefined') return null
   try {
@@ -188,14 +199,27 @@ function readPersistedSession(): PersistedSession | null {
     const activeTab = isTabId(parsed.activeTab) && role?.tabs.includes(parsed.activeTab)
       ? parsed.activeTab
       : role?.def ?? null
+    const sessionTimer = typeof parsed.sessionTimer === 'number' && parsed.sessionTimer >= 0 ? parsed.sessionTimer : 0
+    const timerPhase: TimerPhase = isTimerPhase(parsed.timerPhase)
+      ? parsed.timerPhase
+      : (sessionTimer > 0 ? 'live' : 'ended')
+    const programDurationSeconds = typeof parsed.programDurationSeconds === 'number' && parsed.programDurationSeconds > 0
+      ? parsed.programDurationSeconds
+      : DEFAULT_PROGRAM_SECONDS
+    const countdownTotalSeconds = typeof parsed.countdownTotalSeconds === 'number' && parsed.countdownTotalSeconds > 0
+      ? parsed.countdownTotalSeconds
+      : Math.max(10, sessionTimer)
     return {
       eventMode: isEventMode(parsed.eventMode) ? parsed.eventMode : null,
       activityCode: parsed.activityCode === ACTIVITY_CODE ? ACTIVITY_CODE : null,
       roleId: role?.id ?? null,
       userName: typeof parsed.userName === 'string' ? parsed.userName : '',
       staffCode: typeof parsed.staffCode === 'string' ? parsed.staffCode : '',
-      sessionLive: parsed.sessionLive === true,
-      sessionTimer: typeof parsed.sessionTimer === 'number' && parsed.sessionTimer >= 0 ? parsed.sessionTimer : 0,
+      sessionLive: timerPhase === 'live' && sessionTimer > 0,
+      timerPhase,
+      sessionTimer,
+      programDurationSeconds,
+      countdownTotalSeconds,
       timerPaused: parsed.timerPaused === true,
       activeTab,
     }
@@ -223,7 +247,10 @@ export const useSessionStore = defineStore('session', () => {
   const userName = ref(saved?.userName ?? '')
   const staffCode = ref(saved?.staffCode ?? '')
   const sessionLive = ref(saved?.sessionLive ?? false)
+  const timerPhase = ref<TimerPhase>(saved?.timerPhase ?? 'live')
   const sessionTimer = ref(saved?.sessionTimer ?? 0)
+  const programDurationSeconds = ref(saved?.programDurationSeconds ?? DEFAULT_PROGRAM_SECONDS)
+  const countdownTotalSeconds = ref(saved?.countdownTotalSeconds ?? 10)
   const timerPaused = ref(saved?.timerPaused ?? false)
   const activeTab = ref<TabId | null>(saved?.activeTab ?? null)
 
@@ -256,17 +283,104 @@ export const useSessionStore = defineStore('session', () => {
     userName.value = trimmedName
     staffCode.value = code
     if (!keepStageClock) {
-      sessionLive.value = false
+      sessionLive.value = true
+      timerPhase.value = 'live'
       sessionTimer.value = timerFor(role.id)
+      programDurationSeconds.value = DEFAULT_PROGRAM_SECONDS
       timerPaused.value = false
     }
     activeTab.value = role.def
     return true
   }
 
+  function tickSessionTimer() {
+    if (timerPaused.value) return
+    if (timerPhase.value === 'countdown') {
+      if (sessionTimer.value > 1) {
+        sessionTimer.value -= 1
+      }
+      else {
+        timerPhase.value = 'live'
+        sessionLive.value = true
+        sessionTimer.value = programDurationSeconds.value
+      }
+      return
+    }
+    if (timerPhase.value === 'live') {
+      if (sessionTimer.value > 1) {
+        sessionTimer.value -= 1
+      }
+      else {
+        sessionTimer.value = 0
+        timerPhase.value = 'ended'
+        sessionLive.value = false
+      }
+    }
+  }
+
+  function configureSchedule(startMs: number, durationMinutes: number) {
+    const safeMinutes = Number.isFinite(durationMinutes) ? Math.min(480, Math.max(5, Math.round(durationMinutes))) : 60
+    const durationSec = safeMinutes * 60
+    const now = Date.now()
+    programDurationSeconds.value = durationSec
+    timerPaused.value = false
+
+    if (startMs > now) {
+      const toStart = Math.max(1, Math.ceil((startMs - now) / 1000))
+      timerPhase.value = 'countdown'
+      sessionLive.value = false
+      sessionTimer.value = toStart
+      countdownTotalSeconds.value = toStart
+    }
+    else if (now < startMs + durationSec * 1000) {
+      const remaining = Math.max(1, Math.round((startMs + durationSec * 1000 - now) / 1000))
+      timerPhase.value = 'live'
+      sessionLive.value = true
+      sessionTimer.value = remaining
+    }
+    else {
+      timerPhase.value = 'ended'
+      sessionLive.value = false
+      sessionTimer.value = 0
+    }
+  }
+
+  function startStandbyCountdown(seconds = 10, durationMinutes?: number) {
+    const safeSeconds = Math.max(1, Math.round(seconds))
+    if (typeof durationMinutes === 'number' && Number.isFinite(durationMinutes)) {
+      const safeMinutes = Math.min(480, Math.max(5, Math.round(durationMinutes)))
+      programDurationSeconds.value = safeMinutes * 60
+    }
+    timerPhase.value = 'countdown'
+    sessionLive.value = false
+    timerPaused.value = false
+    sessionTimer.value = safeSeconds
+    countdownTotalSeconds.value = safeSeconds
+  }
+
   function adjustSessionTimer(seconds: number) {
-    sessionTimer.value = Math.max(0, sessionTimer.value + seconds)
-    if (sessionTimer.value > 0) sessionLive.value = true
+    const next = Math.max(0, sessionTimer.value + seconds)
+    if (timerPhase.value === 'countdown') {
+      if (next === 0) {
+        timerPhase.value = 'live'
+        sessionLive.value = true
+        sessionTimer.value = programDurationSeconds.value
+      }
+      else {
+        sessionTimer.value = next
+        if (next > countdownTotalSeconds.value) countdownTotalSeconds.value = next
+      }
+      return
+    }
+    sessionTimer.value = next
+    if (next > 0) {
+      timerPhase.value = 'live'
+      sessionLive.value = true
+    }
+    else {
+      timerPhase.value = 'ended'
+      sessionLive.value = false
+    }
   }
 
   function setTimerPaused(paused: boolean) {
@@ -274,9 +388,17 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function restartSessionTimer(seconds: number) {
-    sessionTimer.value = Math.max(0, seconds)
+    const next = Math.max(0, Math.round(seconds))
+    sessionTimer.value = next
     timerPaused.value = false
-    sessionLive.value = true
+    if (next > 0) {
+      timerPhase.value = 'live'
+      sessionLive.value = true
+    }
+    else {
+      timerPhase.value = 'ended'
+      sessionLive.value = false
+    }
   }
 
   function logout() {
@@ -286,7 +408,10 @@ export const useSessionStore = defineStore('session', () => {
     userName.value = ''
     staffCode.value = ''
     sessionLive.value = false
+    timerPhase.value = 'live'
     sessionTimer.value = 0
+    programDurationSeconds.value = DEFAULT_PROGRAM_SECONDS
+    countdownTotalSeconds.value = 10
     timerPaused.value = false
     activeTab.value = null
     if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_KEY)
@@ -300,7 +425,10 @@ export const useSessionStore = defineStore('session', () => {
       userName: userName.value,
       staffCode: staffCode.value,
       sessionLive: sessionLive.value,
+      timerPhase: timerPhase.value,
       sessionTimer: sessionTimer.value,
+      programDurationSeconds: programDurationSeconds.value,
+      countdownTotalSeconds: countdownTotalSeconds.value,
       timerPaused: timerPaused.value,
       activeTab: activeTab.value,
     }),
@@ -321,13 +449,19 @@ export const useSessionStore = defineStore('session', () => {
     userName,
     staffCode,
     sessionLive,
+    timerPhase,
     sessionTimer,
+    programDurationSeconds,
+    countdownTotalSeconds,
     timerPaused,
     activeTab,
     setEventMode,
     validateActivityCode,
     matchesStaffCode,
     setRoleAndUser,
+    tickSessionTimer,
+    configureSchedule,
+    startStandbyCountdown,
     adjustSessionTimer,
     setTimerPaused,
     restartSessionTimer,

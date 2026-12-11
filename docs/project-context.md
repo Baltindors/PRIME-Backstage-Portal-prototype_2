@@ -77,7 +77,7 @@ Shared session facts, mocked records, and anything another tab or role must see 
 
 | Store | Persists | Owns | Reset |
 | --- | --- | --- | --- |
-| `useSessionStore` `stores/session.ts` | `sessionStorage` `prime-portal-session` | Event mode, activity code, role, name, staff code, live flag, timer, pause, active tab | `logout()` removes the key. Reload restores a valid session. |
+| `useSessionStore` `stores/session.ts` | `sessionStorage` `prime-portal-session` | Event mode, activity code, role, name, staff code, live flag, timer phase (`countdown` \| `live` \| `ended`), timer, program duration, pause, active tab. Future start times count down in `countdown` (T-Minus to Air, with a 10s Standby roll-in) and transition automatically to `live` (On Air) for the program length, then `ended` (Wrap). | `logout()` removes the key. Reload restores a valid session. |
 | `useSlidesStore` | memory | One 45-slide deck for every mode. Opens on slide 12. Frame is 747:420 and grows to the stage. | Reload returns to slide 12. |
 | `useProgramFlowStore` | memory | One 3-page cue sheet for every mode. Page and zoom. | Reload returns to page 1 at 100%. |
 | `useBackstageChatStore` | memory | One crew thread for every mode: preview, role-colored bubbles, new-messages divider, quick replies, composer. Sent messages use the signed-in name and role. | Full reload restores the mock transcript. |

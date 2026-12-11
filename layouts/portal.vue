@@ -74,9 +74,51 @@ const clock = computed(() => {
   return `${part(hours)}:${part(minutes)}:${part(seconds)}`
 })
 
-const timerLabel = computed(() => (
-  session.sessionLive ? `Session Live • ${clock.value} Remaining` : `${clock.value} Remaining`
+const isStandbyRollIn = computed(() => (
+  session.timerPhase === 'countdown' && session.sessionTimer > 0 && session.sessionTimer <= 10
 ))
+
+const timerLabel = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    if (session.timerPaused) return `HOLD • T−${clock.value} to Air`
+    if (isStandbyRollIn.value) return `STANDBY • Live in ${session.sessionTimer}s`
+    return `T-MINUS • ${clock.value} to Air`
+  }
+  if (session.timerPhase === 'live') {
+    if (session.timerPaused) return `HOLD • ${clock.value} Left`
+    return `ON AIR • ${clock.value} Left`
+  }
+  return 'WRAP • Program Complete'
+})
+
+const timerShortLabel = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    if (isStandbyRollIn.value) return `LIVE IN ${session.sessionTimer}s`
+    return `T− ${clock.value}`
+  }
+  if (session.timerPhase === 'live') return `ON AIR ${clock.value}`
+  return 'WRAP'
+})
+
+const timerPillClass = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    return isStandbyRollIn.value
+      ? 'bg-[#FFE08A] text-[#3F2000] ring-2 ring-[#E8710A]/50'
+      : 'bg-[#FFEFD0] text-[#4A2800]'
+  }
+  if (session.timerPhase === 'live') return 'bg-[#FFDAD6] text-[#410002]'
+  return 'bg-[#E3E2E6] text-[#44474E]'
+})
+
+const timerDotClass = computed(() => {
+  if (session.timerPhase === 'countdown') {
+    return isStandbyRollIn.value && !session.timerPaused ? 'pulse pulse-amber' : 'dot-amber'
+  }
+  if (session.timerPhase === 'live') {
+    return session.timerPaused ? 'dot-red' : 'pulse'
+  }
+  return ''
+})
 
 watch(
   () => session.selectedRole?.id,
@@ -96,14 +138,11 @@ function leaveSession() {
 }
 
 onMounted(() => {
-  if (session.selectedRole && session.sessionTimer > 0) {
+  if (session.selectedRole && session.timerPhase === 'live' && session.sessionTimer > 0) {
     session.sessionLive = true
   }
   timerId = setInterval(() => {
-    if (session.sessionLive && !session.timerPaused && session.sessionTimer > 0) {
-      session.sessionTimer -= 1
-    }
-    if (session.sessionTimer <= 0) session.sessionLive = false
+    session.tickSessionTimer()
   }, 1000)
 })
 
@@ -170,10 +209,11 @@ onBeforeUnmount(() => {
         <span
           role="timer"
           :aria-label="timerLabel"
-          class="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-[20px] bg-[#FFDAD6] pl-3 pr-3 text-xs font-medium leading-5 text-[#410002] tabular-nums sm:h-10 sm:gap-2.5 sm:pl-3.5 sm:pr-4 sm:text-sm"
+          class="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-[20px] pl-3 pr-3 text-xs font-semibold leading-5 tabular-nums transition-colors sm:h-10 sm:gap-2.5 sm:pl-3.5 sm:pr-4 sm:text-sm"
+          :class="timerPillClass"
         >
-          <span v-if="session.sessionLive" class="pulse" aria-hidden="true" />
-          <span class="sm:hidden">{{ session.sessionLive ? 'Live' : 'Hold' }} {{ clock }}</span>
+          <span v-if="timerDotClass" :class="timerDotClass" aria-hidden="true" />
+          <span class="sm:hidden">{{ timerShortLabel }}</span>
           <span class="hidden sm:inline">{{ timerLabel }}</span>
         </span>
       </div>
@@ -235,6 +275,22 @@ onBeforeUnmount(() => {
   display: none;
 }
 
+.dot-red,
+.dot-amber {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+
+.dot-red {
+  background: #ba1a1a;
+}
+
+.dot-amber {
+  background: #e8710a;
+}
+
 .pulse {
   position: relative;
   width: 10px;
@@ -251,6 +307,11 @@ onBeforeUnmount(() => {
   border-radius: 9999px;
   background: #ba1a1a;
   animation: portal-pulse 1.6s ease-out infinite;
+}
+
+.pulse-amber,
+.pulse-amber::after {
+  background: #e8710a;
 }
 
 @keyframes portal-pulse {

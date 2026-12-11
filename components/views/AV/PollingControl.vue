@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { EventMode } from '~/stores/session'
+import WipeCohortDataDialog from '~/components/views/AV/WipeCohortDataDialog.vue'
+
 type PollStatus = 'live' | 'completed' | 'upcoming'
 
 interface Question {
@@ -36,10 +39,25 @@ const TEAM_NAMES = [
   'Team Lion - Table 5',
 ]
 
+const MODE_LABELS: Record<EventMode, string> = {
+  individual: 'ConnectED Individual',
+  teams: 'ConnectED Teams',
+  categories: 'ConnectED Categories – Individuals',
+  catteams: 'ConnectED Categories Teams',
+}
+
 const session = useSessionStore()
+const leaderboard = useLeaderboardStore()
 const teams = computed(() => session.eventMode === 'teams')
 const categoryMode = computed(() => session.eventMode === 'categories' || session.eventMode === 'catteams')
 const connected = computed(() => (teams.value ? TEAMS_CONNECTED : INDIVIDUAL_CONNECTED))
+const isAvTech = computed(() => session.selectedRole?.id === 'av-tech')
+const isPreShow = computed(() => session.timerPhase === 'countdown')
+const canWipeCohort = computed(() => isAvTech.value && isPreShow.value)
+const cohortCode = computed(() => session.activityCode ?? 'this cohort')
+const modeLabel = computed(() => (session.eventMode ? MODE_LABELS[session.eventMode] : 'ConnectED'))
+const wipeOpen = ref(false)
+const wipeNotice = ref('')
 
 const questions = ref<Question[]>([
   { n: 1, kind: 'Poll · scored', status: 'completed', resp: 301, left: 0, pct: [12, 64, 15, 9], correct: 1 },
@@ -256,6 +274,37 @@ function closeLegacy(id: string) {
   ))
 }
 
+const wipeResponseSummary = computed(() => {
+  if (categoryMode.value) {
+    const activeOrDone = legacyPolls.value.filter(poll => poll.status !== 'queued').length
+    return activeOrDone > 0
+      ? `all responses across ${activeOrDone} poll ${activeOrDone === 1 ? 'trigger' : 'triggers'}`
+      : 'all pre-show poll trigger responses'
+  }
+  const totalResponses = questions.value.reduce((sum, question) => sum + shownResp(question.resp), 0)
+  const unit = teams.value ? (totalResponses === 1 ? 'team response' : 'team responses') : (totalResponses === 1 ? 'response' : 'responses')
+  return totalResponses > 0
+    ? `${totalResponses} ${unit} across ${questions.value.length} questions`
+    : `all pre-show responses across ${questions.value.length} questions`
+})
+
+function wipeCohortData() {
+  if (!canWipeCohort.value) return
+  questions.value = questions.value.map(question => ({
+    ...question,
+    status: 'upcoming',
+    left: WINDOW,
+    resp: 0,
+  }))
+  legacyPolls.value = legacyPolls.value.map(poll => ({
+    ...poll,
+    status: 'queued',
+  }))
+  leaderboard.resetFromGame(session.eventMode)
+  wipeOpen.value = false
+  wipeNotice.value = `Pre-show test data wiped for cohort ${cohortCode.value}. All questions and standings are reset.`
+}
+
 onMounted(() => {
   timerId = setInterval(() => {
     const cap = Math.round(INDIVIDUAL_CONNECTED * 0.94)
@@ -276,14 +325,41 @@ onBeforeUnmount(() => {
 
 <template>
   <section v-if="categoryMode" aria-labelledby="poll-title" class="panel flex h-full min-h-0 flex-col overflow-hidden">
-    <header class="flex flex-col gap-1 border-b border-divider px-4 py-4 sm:px-6 sm:py-5">
-      <h1 id="poll-title" class="m-0 text-lg font-medium leading-6">
-        Poll Triggers
-      </h1>
-      <p class="m-0 text-[13px] leading-[18px] text-muted">
-        {{ legacySubtitle }}
-      </p>
+    <header class="flex flex-wrap items-start justify-between gap-3 border-b border-divider px-4 py-4 sm:px-6 sm:py-5">
+      <div class="flex flex-col gap-1">
+        <h1 id="poll-title" class="m-0 text-lg font-medium leading-6">
+          Poll Triggers
+        </h1>
+        <p class="m-0 text-[13px] leading-[18px] text-muted">
+          {{ legacySubtitle }}
+        </p>
+      </div>
+      <div v-if="isAvTech" class="flex flex-col items-start gap-1 sm:items-end">
+        <button
+          type="button"
+          class="wipe-btn"
+          :disabled="!canWipeCohort"
+          :title="canWipeCohort ? `Wipe pre-show test responses for cohort ${cohortCode}` : 'Available only before the event starts (Pre-Show)'"
+          @click="wipeOpen = true"
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+          </svg>
+          Wipe Test Data
+        </button>
+        <span class="text-[11px] leading-4 text-subtle">
+          {{ canWipeCohort ? `Cohort ${cohortCode} only · Pre-show` : 'Locked once On Air' }}
+        </span>
+      </div>
     </header>
+    <p
+      v-if="wipeNotice"
+      role="status"
+      class="mx-4 mt-3 mb-0 flex items-center justify-between gap-2 rounded-xl bg-[#D1E7DD] px-3.5 py-2 text-xs font-medium text-[#0F5132] sm:mx-6"
+    >
+      <span>{{ wipeNotice }}</span>
+      <button type="button" class="text-xs font-semibold underline" @click="wipeNotice = ''">Dismiss</button>
+    </p>
     <ul class="m-0 flex min-h-0 flex-1 list-none flex-col gap-3 overflow-auto p-4">
       <li
         v-for="poll in legacyPolls"
@@ -350,10 +426,35 @@ onBeforeUnmount(() => {
           </span>
         </button>
       </div>
+      <div v-if="isAvTech" class="flex flex-col gap-1.5 border-t border-divider px-3.5 py-3">
+        <button
+          type="button"
+          class="wipe-btn w-full justify-center"
+          :disabled="!canWipeCohort"
+          :title="canWipeCohort ? `Wipe pre-show test responses for cohort ${cohortCode}` : 'Available only before the event starts (Pre-Show)'"
+          @click="wipeOpen = true"
+        >
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
+          </svg>
+          Wipe Test Data
+        </button>
+        <span class="text-center text-[11px] leading-4 text-subtle">
+          {{ canWipeCohort ? `Cohort ${cohortCode} only · Pre-show` : 'Locked once On Air' }}
+        </span>
+      </div>
     </section>
 
     <section class="panel flex min-h-0 flex-col overflow-hidden" aria-labelledby="ctrl-title">
       <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 py-5 sm:px-6 sm:pb-6">
+        <p
+          v-if="wipeNotice"
+          role="status"
+          class="m-0 flex items-center justify-between gap-2 rounded-xl bg-[#D1E7DD] px-3.5 py-2 text-xs font-medium text-[#0F5132]"
+        >
+          <span>{{ wipeNotice }}</span>
+          <button type="button" class="text-xs font-semibold underline" @click="wipeNotice = ''">Dismiss</button>
+        </p>
         <div class="flex flex-wrap items-center gap-2.5">
           <span class="pill" :class="current.status">
             <span v-if="current.status === 'live'" class="pulse white" aria-hidden="true" />
@@ -498,6 +599,15 @@ onBeforeUnmount(() => {
       </div>
     </section>
   </div>
+
+  <WipeCohortDataDialog
+    :open="wipeOpen"
+    :activity-code="cohortCode"
+    :mode-label="modeLabel"
+    :response-summary="wipeResponseSummary"
+    @close="wipeOpen = false"
+    @confirm="wipeCohortData"
+  />
 </template>
 
 <style scoped>
@@ -809,6 +919,33 @@ onBeforeUnmount(() => {
 .legacy-close {
   background: #ba1a1a;
   color: #ffffff;
+}
+
+.wipe-btn {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 1px solid #ba1a1a;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #ba1a1a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wipe-btn:hover:not(:disabled) {
+  background: #ffdad6;
+}
+
+.wipe-btn:disabled {
+  border-color: #c4c6d0;
+  background: #f2f3f7;
+  color: #74777f;
+  cursor: not-allowed;
 }
 
 .live-badge,
