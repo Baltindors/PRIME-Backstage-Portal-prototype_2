@@ -31,10 +31,10 @@ else {
 }
 
 const message = computed(() => {
-  if (reason.value === 'revoked') return 'This device token has been revoked. Ask an admin for a new pairing link.'
-  if (reason.value === 'expired') return 'This device token has expired. Ask an admin for a new pairing link.'
-  if (reason.value === 'not-found') return 'This device token was not recognized. Check the link or scan a current code.'
-  if (reason.value === 'wrong-browser') return 'This device token is linked to a different browser. Open the pairing link in that browser, or ask an admin for a new token.'
+  if (reason.value === 'revoked') return 'This device token has been revoked. Please contact PRIME Tech Support.'
+  if (reason.value === 'expired') return 'This device token has expired. Please pair with a new or extended token.'
+  if (reason.value === 'not-found') return 'That token was not recognized.'
+  if (reason.value === 'wrong-browser') return 'Token already active for this QR code.'
   return 'This link does not include a device token. Open a pairing link or scan a code from the admin tools.'
 })
 </script>

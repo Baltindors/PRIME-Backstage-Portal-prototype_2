@@ -6,23 +6,21 @@ const scanning = ref(false)
 const manual = ref('')
 const error = ref('')
 
-const banner = computed(() => {
-  const result = device.authorization
-  if (result.ok) return ''
-  if (result.reason === 'revoked') return 'The paired device token was revoked. Pair this device again to continue.'
-  if (result.reason === 'expired') return 'The paired device token has expired. Pair this device again to continue.'
-  if (result.reason === 'not-found') return 'The paired device token is no longer recognized. Pair this device again to continue.'
-  if (result.reason === 'wrong-browser') return 'The paired device token is linked to a different browser. Pair this device again to continue.'
-  return ''
-})
-
 function failureMessage(reason: DeviceAuthReason): string {
   if (reason === 'missing') return 'Enter a token key or pairing link.'
   if (reason === 'not-found') return 'That token was not recognized.'
-  if (reason === 'revoked') return 'That token has been revoked.'
-  if (reason === 'wrong-browser') return 'That token is linked to a different browser.'
-  return 'That token has expired.'
+  if (reason === 'revoked') return 'This device token has been revoked. Please contact PRIME Tech Support.'
+  if (reason === 'wrong-browser') return 'Token already active for this QR code.'
+  return 'This device token has expired. Please pair with a new or extended token.'
 }
+
+const displayedError = computed(() => {
+  if (error.value) return error.value
+  if (device.lockoutReason) return failureMessage(device.lockoutReason)
+  const result = device.authorization
+  if (!result.ok && result.reason !== 'missing') return failureMessage(result.reason)
+  return ''
+})
 
 function applyResult(result: PairDeviceResult) {
   if (result.ok) {
@@ -50,14 +48,6 @@ function onManual() {
 
 <template>
   <div class="flex flex-col gap-5">
-    <p
-      v-if="banner"
-      class="rounded-2xl bg-[#ffdad6] px-4 py-3 text-center text-sm leading-5 text-error"
-      role="status"
-    >
-      {{ banner }}
-    </p>
-
     <section class="flex flex-col gap-3">
       <h2 class="text-sm font-medium tracking-[0.04em] text-on-surface">Scan QR Code</h2>
       <QrTokenScanner v-if="scanning" @detected="onDetected" @simulate="onSimulate" />
@@ -94,8 +84,8 @@ function onManual() {
         class="h-14 w-full rounded-field border border-outline bg-surface px-4 text-base text-on-surface outline-none placeholder:text-outline focus:border-2 focus:border-primary"
         @input="error = ''"
       >
-      <p v-if="error" class="text-center text-sm leading-5 text-error" role="alert">
-        {{ error }}
+      <p v-if="displayedError" class="text-center text-sm leading-5 text-error" role="alert">
+        {{ displayedError }}
       </p>
       <button
         type="submit"

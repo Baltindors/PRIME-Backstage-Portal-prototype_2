@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { displayStatus, formatTokenTimestamp } from '~/stores/adminTokens'
+
 useHead({ title: 'Live Session Moderator Access · PRIME Backstage Portal' })
 
 const session = useSessionStore()
@@ -6,11 +8,19 @@ const device = useModeratorDeviceStore()
 const code = ref('')
 const error = ref('')
 
+device.refreshCheckedAt()
+
 const authorized = computed(() => device.authorization.ok)
 const pairedLabel = computed(() => {
   const result = device.authorization
   if (!result.ok) return ''
   return `${result.token.label} (${result.token.owner})`
+})
+const expiringSoonDate = computed(() => {
+  const result = device.authorization
+  if (!result.ok) return ''
+  if (displayStatus(result.token) !== 'expiring') return ''
+  return formatTokenTimestamp(result.token.expiresAt)
 })
 const supportText = computed(() => error.value || 'Enter the code exactly as you received it.')
 
@@ -21,6 +31,8 @@ function onCodeInput(event: Event) {
 }
 
 function onSubmit() {
+  device.refreshCheckedAt()
+  if (!device.isAuthorized) return
   const value = code.value.trim().toUpperCase()
   const accepted = session.validateActivityCode(value)
   if (accepted) {
@@ -64,6 +76,14 @@ function onSubmit() {
       <ModeratorDeviceGate v-if="!authorized" />
 
       <form v-else class="flex flex-col gap-5" @submit.prevent="onSubmit">
+        <p
+          v-if="expiringSoonDate"
+          role="status"
+          class="m-0 rounded-xl border border-[#F59E0B]/40 bg-[#FFF8E1] px-4 py-3 text-center text-sm leading-5 text-[#663C00]"
+        >
+          This device token expires on <strong class="font-medium">{{ expiringSoonDate }}</strong>. Contact your coordinator to extend it.
+        </p>
+
         <div class="group relative">
           <label
             for="activity-code"

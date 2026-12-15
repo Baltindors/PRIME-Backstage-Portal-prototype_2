@@ -33,7 +33,7 @@ export const SELF_SERVICE_OWNER = 'LS'
 
 const STORAGE_KEY = 'prime-admin-tokens'
 const DEFAULT_DURATION_MONTHS = 6
-const EXPIRING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
+const EXPIRING_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 
 interface StoredTokens {
   tokens: DeviceToken[]
@@ -174,7 +174,7 @@ function seedTokens(): DeviceToken[] {
       createdAt: shiftDays(now, -35),
       ...pairedSeed(now, 30, 6),
     },
-    // Expiring Soon: linked to a browser, expires within 30 days.
+    // Expiring Soon: linked to a browser, expires within 14 days.
     {
       id: '7a2d3b51-9c2f-4e4b-8d32-2b3c4d5e6f70',
       label: 'iPad - Registration',
@@ -195,7 +195,7 @@ function seedTokens(): DeviceToken[] {
       status: 'active',
       browser: here,
       createdAt: shiftDays(now, -45),
-      ...pairedSeed(now, 5, 1),
+      ...pairedSeed(now, 25, 1),
     },
     // Not Paired: no browser yet, so the first browser to pair will link to it.
     {

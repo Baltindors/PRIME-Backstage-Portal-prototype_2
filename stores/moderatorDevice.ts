@@ -58,6 +58,7 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
   const admin = useAdminTokensStore()
   const pairedToken = ref(readPaired())
   const checkedAt = ref(Date.now())
+  const lockoutReason = ref<DeviceAuthReason | null>(null)
 
   const authorization = computed((): PairDeviceResult => {
     void checkedAt.value
@@ -72,11 +73,22 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
     else localStorage.removeItem(STORAGE_KEY)
   }
 
+  function invalidateIfRevokedOrExpired() {
+    if (!pairedToken.value) return
+    const result = classify(pairedToken.value, admin.tokens, detectBrowser())
+    if (!result.ok && result.reason !== 'missing') {
+      lockoutReason.value = result.reason
+      pairedToken.value = ''
+      publish(null)
+    }
+  }
+
   function pairDevice(input: string): PairDeviceResult {
     const browser = detectBrowser()
     const result = classify(extractToken(input), admin.tokens, browser)
     if (!result.ok) return result
     admin.linkBrowser(result.token.id, browser)
+    lockoutReason.value = null
     pairedToken.value = result.token.tokenString
     publish(result.token.tokenString)
     const linked = admin.tokens.find(item => item.id === result.token.id) ?? result.token
@@ -84,6 +96,7 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
   }
 
   function unpairDevice() {
+    lockoutReason.value = null
     pairedToken.value = ''
     publish(null)
   }
@@ -98,18 +111,29 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
 
   function refreshCheckedAt() {
     checkedAt.value = Date.now()
+    invalidateIfRevokedOrExpired()
   }
+
+  watch(
+    () => admin.tokens,
+    () => {
+      invalidateIfRevokedOrExpired()
+    },
+  )
 
   // A browser paired before tokens recorded a browser is linked the first time this store loads.
   const initial = authorization.value
   if (initial.ok && !initial.token.browser) admin.linkBrowser(initial.token.id, detectBrowser())
+  else invalidateIfRevokedOrExpired()
 
   if (import.meta.client && !listening) {
     listening = true
     window.addEventListener('storage', (event) => {
       if (event.key !== null && event.key !== STORAGE_KEY) return
       pairedToken.value = event.key === null ? '' : (event.newValue?.trim() ?? '')
+      invalidateIfRevokedOrExpired()
     })
+    window.addEventListener('focus', refreshCheckedAt)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refreshCheckedAt()
     })
@@ -126,6 +150,7 @@ export const useModeratorDeviceStore = defineStore('moderatorDevice', () => {
   return {
     authorization,
     isAuthorized,
+    lockoutReason,
     pairDevice,
     unpairDevice,
     pairFirstUsableToken,
